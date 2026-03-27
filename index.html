@@ -3,18 +3,67 @@
 <head>
 <meta charset="UTF-8">
 <title>Neon Survival Arena ULTRA</title>
+
 <style>
 body { margin:0; overflow:hidden; background:black; font-family:Arial; color:white;}
 #ui { position:fixed; top:10px; left:10px; }
+
 #levelup, #gameover {
  position:fixed; top:50%; left:50%;
  transform:translate(-50%,-50%);
  background:#111; padding:20px; display:none;
  text-align:center;
 }
+
 button { margin:5px; padding:10px; }
+
+/* ===== MOBILE UI ===== */
+#mobileUI {
+ position:fixed;
+ bottom:0;
+ left:0;
+ right:0;
+ display:none;
+}
+
+#joystick {
+ position:absolute;
+ left:30px;
+ bottom:30px;
+ width:120px;
+ height:120px;
+ border:2px solid white;
+ border-radius:50%;
+}
+
+#shootBtn {
+ position:absolute;
+ right:30px;
+ bottom:40px;
+ width:80px;
+ height:80px;
+ background:red;
+ border-radius:50%;
+ text-align:center;
+ line-height:80px;
+ font-size:28px;
+}
+
+#dashBtn {
+ position:absolute;
+ right:130px;
+ bottom:120px;
+ width:70px;
+ height:70px;
+ background:blue;
+ border-radius:50%;
+ text-align:center;
+ line-height:70px;
+ font-size:24px;
+}
 </style>
 </head>
+
 <body>
 <canvas id="game"></canvas>
 
@@ -27,15 +76,27 @@ Wave: <span id="wave">1</span>
 <div id="levelup"></div>
 <div id="gameover"></div>
 
+<!-- MOBILE UI -->
+<div id="mobileUI">
+ <div id="joystick"></div>
+ <div id="shootBtn">🔥</div>
+ <div id="dashBtn">⚡</div>
+</div>
+
 <script>
 const c = document.getElementById("game");
 const ctx = c.getContext("2d");
 c.width = innerWidth;
 c.height = innerHeight;
 
+// detect mobile
+const isMobile = 'ontouchstart' in window;
+if(isMobile){
+ document.getElementById("mobileUI").style.display="block";
+}
+
 // ===== STATE =====
-let paused = false;
-let shake = 0;
+let paused=false, shake=0;
 
 // ===== PLAYER =====
 let player = {
@@ -55,7 +116,7 @@ let bullets=[], enemies=[], particles=[];
 let keys={}, mouse={x:0,y:0}, shooting=false;
 let wave=1;
 
-// ===== INPUT =====
+// ===== DESKTOP INPUT =====
 addEventListener("mousemove",e=>{mouse.x=e.clientX; mouse.y=e.clientY;});
 addEventListener("mousedown",()=>shooting=true);
 addEventListener("mouseup",()=>shooting=false);
@@ -65,6 +126,32 @@ addEventListener("keydown",e=>{
  if(e.key===" ") dash();
 });
 addEventListener("keyup",e=>keys[e.key]=false);
+
+// ===== MOBILE JOYSTICK =====
+let joyX=0, joyY=0;
+const joystick=document.getElementById("joystick");
+
+joystick.addEventListener("touchmove", e=>{
+ let t=e.touches[0];
+ let rect=joystick.getBoundingClientRect();
+
+ joyX = (t.clientX-(rect.left+60))/60;
+ joyY = (t.clientY-(rect.top+60))/60;
+});
+
+// shoot button
+document.getElementById("shootBtn").addEventListener("touchstart",()=>shooting=true);
+document.getElementById("shootBtn").addEventListener("touchend",()=>shooting=false);
+
+// dash button
+document.getElementById("dashBtn").addEventListener("touchstart",()=>dash());
+
+// aim with right side touch
+c.addEventListener("touchmove", e=>{
+ let t=e.touches[0];
+ mouse.x=t.clientX;
+ mouse.y=t.clientY;
+});
 
 // ===== SHOOT =====
 let shootCD=0;
@@ -98,50 +185,31 @@ function dash(){
 // ===== ENEMY SPAWN =====
 function spawnWave(){
  for(let i=0;i<wave*4;i++){
-  let type = Math.random();
-
-  if(type<0.7){
-    enemies.push({
-      x:Math.random()*c.width,
-      y:Math.random()*c.height,
-      hp:50+wave*10,
-      speed:1+wave*0.1,
-      type:"normal",
-      hit:0
-    });
-  } else {
-    enemies.push({
-      x:Math.random()*c.width,
-      y:Math.random()*c.height,
-      hp:120+wave*20,
-      speed:0.6,
-      type:"tank",
-      hit:0
-    });
-  }
- }
-
- // boss
- if(wave%5===0){
   enemies.push({
-    x:c.width/2,
-    y:100,
-    hp:500+wave*50,
-    speed:0.5,
-    type:"boss",
-    hit:0
+   x:Math.random()*c.width,
+   y:Math.random()*c.height,
+   hp:50+wave*10,
+   speed:1+wave*0.1,
+   hit:0
   });
  }
 }
 
 // ===== UPDATE =====
 function update(){
- if(paused) return;
+ if(paused)return;
 
+ // desktop
  if(keys["w"]) player.y-=player.speed;
  if(keys["s"]) player.y+=player.speed;
  if(keys["a"]) player.x-=player.speed;
  if(keys["d"]) player.x+=player.speed;
+
+ // mobile joystick
+ if(isMobile){
+   player.x += joyX * player.speed;
+   player.y += joyY * player.speed;
+ }
 
  if(shooting) shoot();
 
@@ -167,33 +235,24 @@ function update(){
 
   bullets.forEach((b,bi)=>{
     if(Math.hypot(b.x-e.x,b.y-e.y)<15){
-
-      let crit = Math.random()<0.2;
-      let dmg = crit ? player.damage*2 : player.damage;
-
-      e.hp-=dmg;
+      e.hp-=player.damage;
       e.hit=5;
-
       bullets.splice(bi,1);
-      shake=3;
 
-      for(let i=0;i<8;i++){
+      for(let i=0;i<6;i++){
         particles.push({
           x:e.x,y:e.y,
-          dx:(Math.random()-0.5)*6,
-          dy:(Math.random()-0.5)*6,
-          life:30
+          dx:(Math.random()-0.5)*5,
+          dy:(Math.random()-0.5)*5,
+          life:20
         });
       }
 
       if(e.hp<=0){
         enemies.splice(ei,1);
-        gainXP(5);
       }
     }
   });
-
-  if(e.hit>0) e.hit--;
  });
 
  particles.forEach((p,i)=>{
@@ -208,56 +267,11 @@ function update(){
   spawnWave();
  }
 
- player.hp += player.regen;
- if(player.hp>player.maxHp) player.hp=player.maxHp;
-
- if(player.hp<=0){
-  gameOver();
- }
+ if(player.hp<=0) gameOver();
 
  if(player.dash>0) player.dash--;
  if(shootCD>0) shootCD--;
  if(shake>0) shake--;
-}
-
-// ===== XP =====
-function gainXP(x){
- player.xp+=x;
- if(player.xp>=player.xpNeed){
-  player.xp=0;
-  player.level++;
-  player.xpNeed+=10;
-  levelUp();
- }
-}
-
-// ===== LEVEL UP =====
-function levelUp(){
- paused=true;
-
- let box=document.getElementById("levelup");
- box.style.display="block";
- box.innerHTML="<h3>Choose Upgrade</h3>";
-
- let upgrades=[
-  ["Damage++",()=>player.damage+=10],
-  ["Fire Rate++",()=>player.fireRate=Math.max(2,player.fireRate-1)],
-  ["Speed++",()=>player.speed+=0.5],
-  ["Max HP++",()=>player.maxHp+=30],
-  ["Regen++",()=>player.regen+=0.01],
-  ["Dash Cooldown++",()=>player.dash=Math.max(20,player.dash-10)]
- ];
-
- upgrades.sort(()=>Math.random()-0.5).slice(0,3).forEach(u=>{
-  let btn=document.createElement("button");
-  btn.innerText=u[0];
-  btn.onclick=()=>{
-    u[1]();
-    box.style.display="none";
-    paused=false;
-  };
-  box.appendChild(btn);
- });
 }
 
 // ===== GAME OVER =====
@@ -276,7 +290,7 @@ function draw(){
  ctx.setTransform(1,0,0,1,offsetX,offsetY);
 
  ctx.fillStyle="black";
- ctx.fillRect(-50,-50,c.width+100,c.height+100);
+ ctx.fillRect(0,0,c.width,c.height);
 
  // player
  ctx.fillStyle="cyan";
@@ -286,26 +300,19 @@ function draw(){
 
  // bullets
  ctx.fillStyle="yellow";
- bullets.forEach(b=>{
-  ctx.fillRect(b.x,b.y,4,4);
- });
+ bullets.forEach(b=>ctx.fillRect(b.x,b.y,4,4));
 
  // enemies
+ ctx.fillStyle="red";
  enemies.forEach(e=>{
-  ctx.fillStyle = e.hit>0 ? "white" :
-    e.type==="tank" ? "purple" :
-    e.type==="boss" ? "orange" : "red";
-
   ctx.beginPath();
-  ctx.arc(e.x,e.y, e.type==="boss"?20:10 ,0,Math.PI*2);
+  ctx.arc(e.x,e.y,10,0,Math.PI*2);
   ctx.fill();
  });
 
  // particles
  ctx.fillStyle="orange";
- particles.forEach(p=>{
-  ctx.fillRect(p.x,p.y,2,2);
- });
+ particles.forEach(p=>ctx.fillRect(p.x,p.y,2,2));
 
  ctx.setTransform(1,0,0,1,0,0);
 
