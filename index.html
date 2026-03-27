@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Neon Survival Arena ULTRA</title>
+<style>
+body { margin:0; overflow:hidden; background:black; font-family:Arial; color:white;}
+#ui { position:fixed; top:10px; left:10px; }
+#levelup, #gameover {
+ position:fixed; top:50%; left:50%;
+ transform:translate(-50%,-50%);
+ background:#111; padding:20px; display:none;
+ text-align:center;
+}
+button { margin:5px; padding:10px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="ui">
+HP: <span id="hp">100</span> |
+Level: <span id="lvl">1</span> |
+Wave: <span id="wave">1</span>
+</div>
+
+<div id="levelup"></div>
+<div id="gameover"></div>
+
+<script>
+const c = document.getElementById("game");
+const ctx = c.getContext("2d");
+c.width = innerWidth;
+c.height = innerHeight;
+
+// ===== STATE =====
+let paused = false;
+let shake = 0;
+
+// ===== PLAYER =====
+let player = {
+ x:c.width/2, y:c.height/2,
+ hp:100, maxHp:100,
+ speed:3,
+ level:1,
+ xp:0,
+ xpNeed:10,
+ dash:0,
+ fireRate:10,
+ damage:20,
+ regen:0.02
+};
+
+let bullets=[], enemies=[], particles=[];
+let keys={}, mouse={x:0,y:0}, shooting=false;
+let wave=1;
+
+// ===== INPUT =====
+addEventListener("mousemove",e=>{mouse.x=e.clientX; mouse.y=e.clientY;});
+addEventListener("mousedown",()=>shooting=true);
+addEventListener("mouseup",()=>shooting=false);
+
+addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if(e.key===" ") dash();
+});
+addEventListener("keyup",e=>keys[e.key]=false);
+
+// ===== SHOOT =====
+let shootCD=0;
+function shoot(){
+ if(shootCD>0)return;
+
+ let angle=Math.atan2(mouse.y-player.y,mouse.x-player.x);
+
+ bullets.push({
+  x:player.x, y:player.y,
+  dx:Math.cos(angle)*10,
+  dy:Math.sin(angle)*10,
+  life:60
+ });
+
+ shootCD=player.fireRate;
+}
+
+// ===== DASH =====
+function dash(){
+ if(player.dash>0)return;
+
+ let angle=Math.atan2(mouse.y-player.y,mouse.x-player.x);
+ player.x+=Math.cos(angle)*120;
+ player.y+=Math.sin(angle)*120;
+
+ player.dash=60;
+ shake=10;
+}
+
+// ===== ENEMY SPAWN =====
+function spawnWave(){
+ for(let i=0;i<wave*4;i++){
+  let type = Math.random();
+
+  if(type<0.7){
+    enemies.push({
+      x:Math.random()*c.width,
+      y:Math.random()*c.height,
+      hp:50+wave*10,
+      speed:1+wave*0.1,
+      type:"normal",
+      hit:0
+    });
+  } else {
+    enemies.push({
+      x:Math.random()*c.width,
+      y:Math.random()*c.height,
+      hp:120+wave*20,
+      speed:0.6,
+      type:"tank",
+      hit:0
+    });
+  }
+ }
+
+ // boss
+ if(wave%5===0){
+  enemies.push({
+    x:c.width/2,
+    y:100,
+    hp:500+wave*50,
+    speed:0.5,
+    type:"boss",
+    hit:0
+  });
+ }
+}
+
+// ===== UPDATE =====
+function update(){
+ if(paused) return;
+
+ if(keys["w"]) player.y-=player.speed;
+ if(keys["s"]) player.y+=player.speed;
+ if(keys["a"]) player.x-=player.speed;
+ if(keys["d"]) player.x+=player.speed;
+
+ if(shooting) shoot();
+
+ bullets.forEach((b,i)=>{
+  b.x+=b.dx;
+  b.y+=b.dy;
+  b.life--;
+  if(b.life<=0) bullets.splice(i,1);
+ });
+
+ enemies.forEach((e,ei)=>{
+  let dx=player.x-e.x;
+  let dy=player.y-e.y;
+  let dist=Math.hypot(dx,dy);
+
+  e.x+=dx/dist*e.speed;
+  e.y+=dy/dist*e.speed;
+
+  if(dist<20){
+    player.hp-=0.3;
+    shake=5;
+  }
+
+  bullets.forEach((b,bi)=>{
+    if(Math.hypot(b.x-e.x,b.y-e.y)<15){
+
+      let crit = Math.random()<0.2;
+      let dmg = crit ? player.damage*2 : player.damage;
+
+      e.hp-=dmg;
+      e.hit=5;
+
+      bullets.splice(bi,1);
+      shake=3;
+
+      for(let i=0;i<8;i++){
+        particles.push({
+          x:e.x,y:e.y,
+          dx:(Math.random()-0.5)*6,
+          dy:(Math.random()-0.5)*6,
+          life:30
+        });
+      }
+
+      if(e.hp<=0){
+        enemies.splice(ei,1);
+        gainXP(5);
+      }
+    }
+  });
+
+  if(e.hit>0) e.hit--;
+ });
+
+ particles.forEach((p,i)=>{
+  p.x+=p.dx;
+  p.y+=p.dy;
+  p.life--;
+  if(p.life<=0) particles.splice(i,1);
+ });
+
+ if(enemies.length===0){
+  wave++;
+  spawnWave();
+ }
+
+ player.hp += player.regen;
+ if(player.hp>player.maxHp) player.hp=player.maxHp;
+
+ if(player.hp<=0){
+  gameOver();
+ }
+
+ if(player.dash>0) player.dash--;
+ if(shootCD>0) shootCD--;
+ if(shake>0) shake--;
+}
+
+// ===== XP =====
+function gainXP(x){
+ player.xp+=x;
+ if(player.xp>=player.xpNeed){
+  player.xp=0;
+  player.level++;
+  player.xpNeed+=10;
+  levelUp();
+ }
+}
+
+// ===== LEVEL UP =====
+function levelUp(){
+ paused=true;
+
+ let box=document.getElementById("levelup");
+ box.style.display="block";
+ box.innerHTML="<h3>Choose Upgrade</h3>";
+
+ let upgrades=[
+  ["Damage++",()=>player.damage+=10],
+  ["Fire Rate++",()=>player.fireRate=Math.max(2,player.fireRate-1)],
+  ["Speed++",()=>player.speed+=0.5],
+  ["Max HP++",()=>player.maxHp+=30],
+  ["Regen++",()=>player.regen+=0.01],
+  ["Dash Cooldown++",()=>player.dash=Math.max(20,player.dash-10)]
+ ];
+
+ upgrades.sort(()=>Math.random()-0.5).slice(0,3).forEach(u=>{
+  let btn=document.createElement("button");
+  btn.innerText=u[0];
+  btn.onclick=()=>{
+    u[1]();
+    box.style.display="none";
+    paused=false;
+  };
+  box.appendChild(btn);
+ });
+}
+
+// ===== GAME OVER =====
+function gameOver(){
+ paused=true;
+ let box=document.getElementById("gameover");
+ box.style.display="block";
+ box.innerHTML="<h2>Game Over</h2><button onclick='location.reload()'>Restart</button>";
+}
+
+// ===== DRAW =====
+function draw(){
+ let offsetX=(Math.random()-0.5)*shake;
+ let offsetY=(Math.random()-0.5)*shake;
+
+ ctx.setTransform(1,0,0,1,offsetX,offsetY);
+
+ ctx.fillStyle="black";
+ ctx.fillRect(-50,-50,c.width+100,c.height+100);
+
+ // player
+ ctx.fillStyle="cyan";
+ ctx.beginPath();
+ ctx.arc(player.x,player.y,10,0,Math.PI*2);
+ ctx.fill();
+
+ // bullets
+ ctx.fillStyle="yellow";
+ bullets.forEach(b=>{
+  ctx.fillRect(b.x,b.y,4,4);
+ });
+
+ // enemies
+ enemies.forEach(e=>{
+  ctx.fillStyle = e.hit>0 ? "white" :
+    e.type==="tank" ? "purple" :
+    e.type==="boss" ? "orange" : "red";
+
+  ctx.beginPath();
+  ctx.arc(e.x,e.y, e.type==="boss"?20:10 ,0,Math.PI*2);
+  ctx.fill();
+ });
+
+ // particles
+ ctx.fillStyle="orange";
+ particles.forEach(p=>{
+  ctx.fillRect(p.x,p.y,2,2);
+ });
+
+ ctx.setTransform(1,0,0,1,0,0);
+
+ document.getElementById("hp").innerText=Math.floor(player.hp);
+ document.getElementById("lvl").innerText=player.level;
+ document.getElementById("wave").innerText=wave;
+}
+
+// ===== LOOP =====
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+
+spawnWave();
+loop();
+</script>
+</body>
+</html>
